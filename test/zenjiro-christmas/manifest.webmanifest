@@ -1,0 +1,19 @@
+{
+  "id": "/CameraTest_01/test/zenjiro-christmas/",
+  "name": "膳二郎 Xmas",
+  "short_name": "膳二郎 Xmas",
+  "lang": "ja",
+  "start_url": "/CameraTest_01/test/zenjiro-christmas/",
+  "scope": "/CameraTest_01/test/zenjiro-christmas/",
+  "display": "standalone",
+  "background_color": "#102a27",
+  "theme_color": "#102a27",
+  "icons": [
+    {
+      "src": "apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
