@@ -19,6 +19,14 @@ window.createSnowPlacementEditor = function ({ stage, controls, targets, initial
   let selected;
   let gesture;
   let downloadURL;
+  const outline = document.createElement('canvas');
+  outline.id = 'selection-outline';
+  outline.setAttribute('aria-hidden', 'true');
+  outline.hidden = true;
+  stage.append(outline);
+  const contours = new Map();
+  let outlineFrame;
+  const outlineObserver = new ResizeObserver(queueOutline);
 
   function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
 
@@ -32,6 +40,7 @@ window.createSnowPlacementEditor = function ({ stage, controls, targets, initial
     item.element.style.bottom = bottom + '%';
     item.element.style.width = item.initial.width * scale + '%';
     item.element.style.zIndex = item.order;
+    if (selected === item) queueOutline();
   }
 
   function clearGesture() {
@@ -46,14 +55,122 @@ window.createSnowPlacementEditor = function ({ stage, controls, targets, initial
 
   function select(item) {
     clearGesture();
+    outlineObserver.disconnect();
+    cancelAnimationFrame(outlineFrame);
     selected?.element.classList.remove('placement-selected');
     selected = item;
     selected?.element.classList.add('placement-selected');
+    outline.hidden = !selected;
+    if (selected) {
+      outlineObserver.observe(selected.element);
+      outlineObserver.observe(stage);
+      queueOutline();
+    }
     stage.classList.toggle('placement-adjusting', Boolean(selected));
     selectedLabel.textContent = selected
-      ? selected.name + '：ドラッグ・1本指で移動、ホイール・2本指で大きさ調整'
-      : '「えらぶ」で調整する対象を切り替えます。';
+      ? selected.name
+      : '「えらぶ」で調整する対象を選んでください。';
   }
+
+  function queueOutline() {
+    cancelAnimationFrame(outlineFrame);
+    if (selected) outlineFrame = requestAnimationFrame(drawOutline);
+  }
+
+  function drawOutline() {
+    if (!selected || !enabled) return;
+    const images = [...selected.element.querySelectorAll('img')].filter((image) => {
+      return !image.hidden && image.complete && image.naturalWidth;
+    });
+    if (!images.length) return;
+    const bounds = images.map((image) => image.getBoundingClientRect());
+    const left = Math.min(...bounds.map((rect) => rect.left));
+    const top = Math.min(...bounds.map((rect) => rect.top));
+    const width = Math.max(...bounds.map((rect) => rect.right)) - left;
+    const height = Math.max(...bounds.map((rect) => rect.bottom)) - top;
+    if (!width || !height) return;
+    const key = selected.id + ':' + images.map((image) => image.currentSrc || image.src).join('|');
+    let contour = contours.get(key);
+    if (!contour) {
+      const mask = document.createElement('canvas');
+      const scale = 320 / Math.max(width, height);
+      mask.width = Math.max(1, Math.round(width * scale));
+      mask.height = Math.max(1, Math.round(height * scale));
+      const context = mask.getContext('2d');
+      images.forEach((image, index) => {
+        const rect = bounds[index];
+        context.drawImage(image, (rect.left - left) / width * mask.width,
+          (rect.top - top) / height * mask.height,
+          rect.width / width * mask.width, rect.height / height * mask.height);
+      });
+      let pixels;
+      try { pixels = context.getImageData(0, 0, mask.width, mask.height).data; }
+      catch { return; }
+      const opaque = (x, y) => x >= 0 && x < mask.width && y >= 0 && y < mask.height &&
+        pixels[(y * mask.width + x) * 4 + 3] >= 96;
+      const stride = mask.width + 1;
+      const edges = new Map();
+      const addEdge = (start, end) => {
+        if (!edges.has(start)) edges.set(start, []);
+        edges.get(start).push(end);
+      };
+      // Match the Crayon Shin-chan prototype's alpha-mask contour and dashes.
+      for (let y = 0; y < mask.height; y++) {
+        for (let x = 0; x < mask.width; x++) {
+          if (!opaque(x, y)) continue;
+          const corner = y * stride + x;
+          if (!opaque(x, y - 1)) addEdge(corner, corner + 1);
+          if (!opaque(x + 1, y)) addEdge(corner + 1, corner + stride + 1);
+          if (!opaque(x, y + 1)) addEdge(corner + stride + 1, corner + stride);
+          if (!opaque(x - 1, y)) addEdge(corner + stride, corner);
+        }
+      }
+      const paths = [];
+      while (edges.size) {
+        const start = edges.keys().next().value;
+        const path = [start];
+        let vertex = start;
+        do {
+          const outgoing = edges.get(vertex);
+          const next = outgoing.pop();
+          if (!outgoing.length) edges.delete(vertex);
+          vertex = next;
+          path.push(vertex);
+        } while (vertex !== start);
+        if (path.length > 8) paths.push(path);
+      }
+      contour = { paths, stride, width: mask.width, height: mask.height };
+      contours.set(key, contour);
+    }
+    const frame = stage.getBoundingClientRect();
+    const ratio = Math.min(devicePixelRatio || 1, 2);
+    outline.width = Math.ceil(frame.width * ratio);
+    outline.height = Math.ceil(frame.height * ratio);
+    const context = outline.getContext('2d');
+    context.scale(ratio, ratio);
+    context.translate(left - frame.left, top - frame.top);
+    for (const path of contour.paths) {
+      context.beginPath();
+      path.forEach((vertex, index) => {
+        const x = (vertex % contour.stride) * width / contour.width;
+        const y = Math.floor(vertex / contour.stride) * height / contour.height;
+        if (index === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      });
+      context.closePath();
+      context.lineJoin = 'round';
+      context.setLineDash([4, 3]);
+      context.lineWidth = 3;
+      context.strokeStyle = '#073b22';
+      context.stroke();
+      context.lineWidth = 1.75;
+      context.strokeStyle = '#5be885';
+      context.stroke();
+    }
+  }
+  items.forEach((item) => item.element.querySelectorAll('img').forEach((image) => {
+    image.addEventListener('load', queueOutline);
+  }));
 
   function setEnabled(value) {
     value = Boolean(value);
@@ -93,6 +210,7 @@ window.createSnowPlacementEditor = function ({ stage, controls, targets, initial
   }
 
   stage.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('button, input, select, textarea, a')) return;
     if (!enabled || !selected || pointers.size >= 2 ||
         (event.pointerType === 'mouse' && event.button !== 0)) return;
     if (!pointers.size && !containsPoint(selected, event.clientX, event.clientY)) return;

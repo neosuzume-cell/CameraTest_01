@@ -35,7 +35,7 @@
     #asset-status { color: #ffd5ac; }
     #stage.placement-adjusting { touch-action: none; user-select: none; -webkit-user-select: none; }
     #stage.placement-dragging { cursor: grabbing; }
-    .placement-selected { outline: 2px dashed #ffe9a3; outline-offset: 3px; }
+    #selection-outline { z-index: 4; pointer-events: none; }
     #placement-controls { margin-top: 10px; }
     #placement-output { display: block; width: 100%; min-height: 170px; margin-top: 8px; font: 12px/1.5 monospace; }
     #placement-download { display: inline-block; min-height: 44px; padding: 10px 0; color: #fff4eb; }
@@ -57,7 +57,9 @@
     #camera-controls { position: relative; padding: 5px 10px max(5px, env(safe-area-inset-bottom)); background: #102a27; }
     .photo-actions, .edit-actions { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 76px; gap: 6px; }
     .photo-actions > button, .edit-actions > button { justify-self: center; padding: 6px 8px; font-size: 14px; }
-    #camera-start { background: #f8dfa1; border-color: #f8dfa1; color: #152e29; font-weight: 700; }
+    #camera-stop { grid-column: 1; grid-row: 1; background: #f8dfa1; border-color: #f8dfa1; color: #152e29; font-weight: 700; }
+    #shutter { grid-column: 2; grid-row: 1; }
+    #edit-toggle { grid-column: 3; grid-row: 1; }
     #shutter { display: grid; place-items: center; width: 64px; height: 64px; border: 2px solid #fff9e9; border-radius: 50%; background: #fff9e9; color: #152e29; box-shadow: inset 0 0 0 3px #102a27; padding: 0; }
     .camera-icon { position: relative; width: 22px; height: 16px; border: 2px solid; border-radius: 4px; }
     .camera-icon::before { content: ''; position: absolute; top: -5px; left: 4px; width: 10px; height: 4px; border-radius: 2px 2px 0 0; background: currentColor; }
@@ -88,11 +90,11 @@
       </div>
       <div id="family-layer" hidden></div>
       <button id="decorate" type="button" hidden>かざりつけ</button>
-      <button id="lighting" type="button" aria-label="ひる／よる" aria-pressed="false" hidden>ひる</button>
+      <button id="lighting" type="button" aria-label="よるにきりかえ" aria-pressed="false" hidden>よる</button>
     </div>
     <section id="camera-controls">
       <div id="normal-controls" class="photo-actions">
-        <button id="camera-start" type="button">かめらをはじめる</button>
+        <button id="camera-stop" type="button" hidden>かめらをとめる</button>
         <button id="shutter" type="button" aria-label="しゃしんをとる" disabled><span class="camera-icon" aria-hidden="true"></span></button>
         <button id="edit-toggle" type="button" aria-expanded="false" disabled>へんしゅう</button>
       </div>
@@ -133,8 +135,8 @@
       <form method="dialog"><button type="submit">もどる</button></form>
     </div>
   </dialog>
-  <script src="placement-editor.js"></script>
-  <script src="photo-capture.js"></script>
+  <script src="placement-editor.js?v=20261128-2"></script>
+  <script src="photo-capture.js?v=20261128-2"></script>
   <script>
     const canvas = document.querySelector('canvas');
     const ctx = canvas.getContext('2d');
@@ -193,11 +195,14 @@
     const missingAssets = new Set();
     const decorate = document.querySelector('#decorate');
     const finder = document.querySelector('#finder');
-    const cameraStart = document.querySelector('#camera-start');
+    const cameraControl = document.querySelector('#camera-stop');
     const cameraStatus = document.querySelector('#camera-status');
     let cameraStream;
     let cameraRequest = 0;
-    let startedWithCamera = false;
+    let cameraPending = false;
+    let cameraAttempted = false;
+    let cameraGatePassed = false;
+    let cameraWaitElapsed = 0;
     // Percentages relative to the tree image, measured at each ornament's center.
     // Each entry owns its position and width, independently of day/night mode.
     const ornamentLayout = [
@@ -296,7 +301,7 @@
       version: 1, units: 'stage-percent', anchor: 'bottom-center',
       targets: [
         { id: 'tree', name: 'クリスマスツリー', x: 48.69565, bottom: 10.37878,
-          scale: 1.10408, baseWidth: 76, width: 83.91014, order: 0 },
+          scale: .89474, baseWidth: 76, width: 68, order: 0 },
         { id: 'family-01-zenjiro', name: '膳二郎', x: 76.21739, bottom: 4.08718,
           scale: 1.0404, baseWidth: 34, width: 35.3736, order: 1 },
         { id: 'family-02-yasu', name: 'ヤス', x: 21.6087, bottom: 4.46741,
@@ -336,7 +341,8 @@
     });
     treeMode.addEventListener('change', () => {
       const night = treeMode.value === 'tree_night.png';
-      lighting.textContent = night ? 'よる' : 'ひる';
+      lighting.textContent = night ? 'ひる' : 'よる';
+      lighting.setAttribute('aria-label', night ? 'ひるにきりかえ' : 'よるにきりかえ');
       lighting.setAttribute('aria-pressed', String(night));
     });
 
@@ -389,7 +395,7 @@
 
     function treeAnimation() {
       const elapsed = position - treeStart;
-      treeScene.hidden = elapsed < 0;
+      treeScene.hidden = elapsed < 0 || !cameraGatePassed;
       // Translate the shared frame so the settled percentages stay untouched.
       const distance = stage.clientHeight;
       let offset = 0;
@@ -457,25 +463,34 @@
 
     function stopCamera() {
       cameraRequest += 1;
+      cameraPending = false;
       const stream = cameraStream;
       cameraStream = undefined;
       stream?.getTracks().forEach((track) => track.stop());
       finder.srcObject = null;
-      cameraStart.disabled = false;
-      cameraStart.textContent = 'かめらをはじめる';
+      cameraControl.disabled = false;
+      cameraControl.textContent = 'さいかい';
     }
-    cameraStart.addEventListener('click', async () => {
-      if (cameraStream) {
-        stopCamera();
-        cameraStatus.textContent = 'カメラを停止しました。';
-        return;
-      }
+
+    function hasFinderFrame() {
+      return cameraStream?.active && finder.srcObject === cameraStream && finder.readyState >= 2 &&
+        finder.videoWidth > 0 && finder.videoHeight > 0;
+    }
+
+    async function startCamera() {
+      if (cameraPending) return;
+      cameraAttempted = true;
+      if (hasFinderFrame()) { cameraGatePassed = true; return; }
       if (!navigator.mediaDevices?.getUserMedia) {
         cameraStatus.textContent = 'カメラはHTTPSまたはlocalhostで利用できます。';
+        cameraControl.hidden = false;
+        cameraControl.textContent = 'もういちど';
         return;
       }
+      if (cameraStream) stopCamera();
       const request = ++cameraRequest;
-      cameraStart.disabled = true;
+      cameraPending = true;
+      cameraControl.disabled = true;
       cameraStatus.textContent = 'カメラの使用を許可してください。';
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -493,25 +508,44 @@
           }
         }));
         finder.srcObject = stream;
-        await finder.play();
-        if (request !== cameraRequest) return;
-        cameraStart.textContent = 'かめらをとめる';
-        cameraStatus.textContent = '';
-        if (!startedWithCamera) {
-          startedWithCamera = true;
-          resetSequence();
-          setPlaying(ready);
-          render();
+        try { await finder.play(); }
+        catch (error) {
+          if (error.name !== 'AbortError' || request !== cameraRequest) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 180));
+          if (request !== cameraRequest) return;
+          await finder.play();
         }
+        for (let i = 0; i < 80 && request === cameraRequest && !hasFinderFrame(); i++) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        if (request !== cameraRequest) return;
+        if (!hasFinderFrame()) throw new Error('Camera frame timeout');
+        cameraGatePassed = true;
+        previousTime = undefined;
+        cameraControl.hidden = false;
+        cameraControl.textContent = 'かめらをとめる';
+        cameraStatus.textContent = '';
+        render();
       } catch (error) {
         if (request !== cameraRequest) return;
         stopCamera();
+        cameraControl.hidden = false;
+        cameraControl.textContent = 'もういちど';
         cameraStatus.textContent = error.name === 'NotFoundError'
-          ? 'カメラが見つかりません。無地の背景で演出を確認できます。'
-          : 'カメラを開始できませんでした。許可と接続を確認してください。';
+          ? 'カメラが見つかりません。接続後「もういちど」を押してください。'
+          : 'カメラを開始できませんでした。許可を確認して「もういちど」を押してください。';
       } finally {
-        if (request === cameraRequest) cameraStart.disabled = false;
+        if (request === cameraRequest) {
+          cameraPending = false;
+          cameraControl.disabled = false;
+        }
       }
+    }
+    cameraControl.addEventListener('click', () => {
+      if (cameraStream) {
+        stopCamera();
+        cameraStatus.textContent = 'カメラを停止しました。';
+      } else startCamera();
     });
 
     // Fixed random seed makes scrubbing and repeated comparison reproducible.
@@ -572,7 +606,7 @@
 
     function drawSnow(w, h) {
       for (const item of crystals) {
-        const phase = (position / item.period + item.phase) % 1;
+        const phase = ((position + cameraWaitElapsed) / item.period + item.phase) % 1;
         // A long, smooth breath with a dark pause, without synchronized flashes.
         const pulse = phase < .82 ? Math.pow(Math.sin(Math.PI * phase / .82), 2) : 0;
         if (pulse < .005) continue;
@@ -609,8 +643,8 @@
 
     function render() {
       if (!ready) return;
-      canvas.hidden = position >= treeStart;
-      lighting.hidden = position < treeStart;
+      canvas.hidden = position >= treeStart && cameraGatePassed;
+      lighting.hidden = !canvas.hidden;
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       const red = ctx.createRadialGradient(w * .45, h * .36, 0, w * .5, h * .45, h * .8);
@@ -632,10 +666,10 @@
       seek.value = position;
       const treePhase = treeAnimation();
       stage.dataset.phase = position < flightDuration ? 'flight' :
-        position < treeStart ? 'after-flight' : position < treeLanded ? 'tree-drop' :
+        position < treeStart ? 'after-flight' : !cameraGatePassed ? 'camera-wait' : position < treeLanded ? 'tree-drop' :
         !decorationRequested ? 'waiting' : position < decorationEnd ? 'decorating' :
         position < decorationEnd + timing.topperReveal ? 'topper' : 'complete';
-      photoUI.setReady(decorationRequested &&
+      photoUI.setReady(cameraGatePassed && decorationRequested &&
         position >= decorationEnd + Math.max(timing.topperReveal, timing.familyPop, timing.familySmoke));
       status.textContent = (position / 1000).toFixed(2) + '秒 ／ ' +
         (position < flightDuration ? '飛行中' : treePhase);
@@ -652,7 +686,11 @@
     function tick(now) {
       if (!playing) return;
       const before = position;
-      if (previousTime !== undefined) position += now - previousTime;
+      if (previousTime !== undefined) {
+        const delta = now - previousTime;
+        position += delta;
+        if (!cameraGatePassed && before >= treeStart) cameraWaitElapsed += delta;
+      }
       previousTime = now;
       if (before < flightDuration && position >= flightDuration && !transitionSent) {
         transitionSent = true;
@@ -661,6 +699,10 @@
         stage.dispatchEvent(new CustomEvent('zenjiro:opening-complete', {
           bubbles: true, detail: { next: 'finder', holdDuration: timing.afterFlight }
         }));
+      }
+      if (!cameraGatePassed && position >= treeStart) {
+        position = treeStart;
+        if (!cameraAttempted) startCamera();
       }
       if (!decorationRequested && position >= treeLanded) {
         position = treeLanded;
@@ -686,6 +728,11 @@
       if (playing) frame = requestAnimationFrame(tick);
     }
     function resetSequence() {
+      if (cameraPending) stopCamera();
+      cameraGatePassed = false;
+      cameraAttempted = false;
+      cameraWaitElapsed = 0;
+      cameraStatus.textContent = '';
       placementEditor.setEnabled(false);
       photoUI.setReady(false);
       placementEditor.reset();
@@ -709,6 +756,8 @@
     seek.addEventListener('input', () => {
       setPlaying(false);
       position = seek.valueAsNumber;
+      cameraGatePassed = position >= treeStart;
+      if (!cameraGatePassed) cameraAttempted = false;
       transitionSent = position >= flightDuration;
       decorationRequested = position > treeLanded;
       familySent = position >= decorationEnd;
