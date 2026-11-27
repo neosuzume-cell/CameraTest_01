@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>アメフォト｜膳二郎クリスマス</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #270c15; color: #fff4eb; font: 15px/1.5 system-ui,sans-serif; }
+    main { max-width: 460px; margin: auto; }
+    #stage { position: relative; aspect-ratio: 9 / 16; overflow: hidden; background: #a20d2b; }
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #finder { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #35474b; }
+    #decorate { position: absolute; bottom: 3%; left: 50%; transform: translateX(-50%); min-height: 48px; min-width: 150px; font-size: 18px; }
+    #family-layer { position: absolute; inset: 0; pointer-events: none; }
+    .family-member { position: absolute; transform: translateX(-50%); }
+    .family-actor { position: relative; transform-origin: 50% 100%; }
+    .family-actor img { display: block; width: 100%; height: auto; }
+    .family-smoke { position: absolute; left: -5%; bottom: -2%; width: 110%; height: 38%; transform-origin: 50% 100%; }
+    .family-smoke span { position: absolute; width: 42%; height: 75%; border-radius: 50%; background: radial-gradient(ellipse, #fff 10%, #fffdf6dd 45%, #fff0 73%); }
+    .family-smoke span:nth-child(1) { left: 0; bottom: 0; }
+    .family-smoke span:nth-child(2) { left: 19%; bottom: 23%; }
+    .family-smoke span:nth-child(3) { left: 40%; bottom: 30%; }
+    .family-smoke span:nth-child(4) { left: 61%; bottom: 3%; }
+    .family-smoke span:nth-child(5) { left: 30%; bottom: -6%; }
+    [hidden] { display: none !important; }
+    #tree-scene { position: absolute; inset: 0; pointer-events: none; }
+    #tree-scene { --tree-width: 76%; --tree-bottom: 12%; }
+    #tree-frame { position: absolute; width: var(--tree-width); aspect-ratio: 1086 / 1448; left: 50%; bottom: var(--tree-bottom); transform: translateX(-50%); }
+    #tree-image { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .ornament { position: absolute; height: auto; transform: translate(-50%, -50%); }
+    #tree-topper { position: absolute; left: 50%; top: 0; width: 30%; height: auto; transform: translate(-50%, -75%); }
+    select { min-height: 40px; font: inherit; border-radius: 6px; }
+    #asset-status { color: #ffd5ac; }
+    #stage.placement-adjusting { touch-action: none; user-select: none; -webkit-user-select: none; }
+    #stage.placement-dragging { cursor: grabbing; }
+    .placement-selected { outline: 2px dashed #ffe9a3; outline-offset: 3px; }
+    #placement-controls { margin-top: 10px; }
+    #placement-output { display: block; width: 100%; min-height: 170px; margin-top: 8px; font: 12px/1.5 monospace; }
+    #placement-download { display: inline-block; min-height: 44px; padding: 10px 0; color: #fff4eb; }
+    section { padding: 12px 16px max(16px, env(safe-area-inset-bottom)); }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    button { min-height: 44px; padding: 8px 14px; border: 1px solid #eed0c5; border-radius: 8px; background: #fff4eb; color: #64132b; font: inherit; cursor: pointer; }
+    label { display: flex; align-items: center; gap: 5px; min-height: 36px; }
+    input { accent-color: #f2b7be; }
+    input[type=range] { width: 100%; min-height: 36px; }
+    p { margin: 5px 0; font-size: 13px; }
+    @media (min-width: 500px) { main { max-width: min(460px, max(280px, calc((100svh - 180px) * 9 / 16))); } }
+    html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+    body { background: #102a27; color: #fff9e9; }
+    main { height: 100%; height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; padding-top: env(safe-area-inset-top); }
+    #stage { min-height: 0; width: 100%; aspect-ratio: auto; }
+    #lighting { position: absolute; top: 8px; right: 8px; z-index: 5; }
+    button { border-color: #719087; background: #20423b; color: #fff9e9; touch-action: manipulation; }
+    button:disabled { opacity: .5; }
+    #camera-controls { position: relative; padding: 5px 10px max(5px, env(safe-area-inset-bottom)); background: #102a27; }
+    .photo-actions, .edit-actions { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 76px; gap: 6px; }
+    .photo-actions > button, .edit-actions > button { justify-self: center; padding: 6px 8px; font-size: 14px; }
+    #camera-start { background: #f8dfa1; border-color: #f8dfa1; color: #152e29; font-weight: 700; }
+    #shutter { display: grid; place-items: center; width: 64px; height: 64px; border: 2px solid #fff9e9; border-radius: 50%; background: #fff9e9; color: #152e29; box-shadow: inset 0 0 0 3px #102a27; padding: 0; }
+    .camera-icon { position: relative; width: 22px; height: 16px; border: 2px solid; border-radius: 4px; }
+    .camera-icon::before { content: ''; position: absolute; top: -5px; left: 4px; width: 10px; height: 4px; border-radius: 2px 2px 0 0; background: currentColor; }
+    .camera-icon::after { content: ''; position: absolute; inset: 2px 5px; border: 2px solid; border-radius: 50%; }
+    #placement-controls { margin-top: 0; }
+    #placement-selection, #camera-status, #capture-status, #asset-status { font-size: 14px; }
+    #placement-selection, #camera-status, #capture-status, #asset-status { position: absolute; bottom: calc(100% + 6px); left: 8px; right: 8px; margin: 0; padding: 4px 8px; border-radius: 6px; background: #102a27e8; pointer-events: none; }
+    #camera-status:empty, #capture-status:empty { display: none; }
+    #test-controls { max-height: 22vh; overflow: auto; }
+    #captured-photo { width: min(94%, 400px); max-height: 94%; border: 1px solid #719087; border-radius: 12px; background: #102a27; color: #fff9e9; padding: 12px; }
+    #captured-photo::backdrop { background: #000b; }
+    #captured-image { display: block; max-width: 100%; max-height: 58vh; margin: 0 auto 10px; -webkit-touch-callout: default; user-select: auto; }
+    #captured-photo .controls { justify-content: center; }
+    #save-hint { font-size: 14px; }
+    @media (min-width: 500px) { main { max-width: min(460px, calc((100svh - 110px) * 9 / 16)); } }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <video id="finder" autoplay muted playsinline aria-label="カメラのファインダー"></video>
+      <canvas aria-label="赤い空間で明滅する雪の結晶と膳二郎の飛行"></canvas>
+      <div id="tree-scene" aria-label="膳二郎のオーナメントを飾ったクリスマスツリー" hidden>
+        <div id="tree-frame">
+          <img id="tree-image" src="tree.png" alt="クリスマスツリー">
+          <img id="tree-topper" src="17.png" alt="頂上の金色の膳二郎" hidden>
+        </div>
+      </div>
+      <div id="family-layer" hidden></div>
+      <button id="decorate" type="button" hidden>かざりつけ</button>
+      <button id="lighting" type="button" aria-label="ひる／よる" aria-pressed="false" hidden>ひる</button>
+    </div>
+    <section id="camera-controls">
+      <div id="normal-controls" class="photo-actions">
+        <button id="camera-start" type="button">かめらをはじめる</button>
+        <button id="shutter" type="button" aria-label="しゃしんをとる" disabled><span class="camera-icon" aria-hidden="true"></span></button>
+        <button id="edit-toggle" type="button" aria-expanded="false" disabled>へんしゅう</button>
+      </div>
+      <div id="test-controls" hidden>
+      <div class="controls">
+        <button id="play" disabled>一時停止</button>
+        <button id="restart" disabled>最初から</button>
+        <label><input id="loop" type="checkbox">繰り返す</label>
+        <label><input id="snow" type="checkbox" checked>雪の結晶</label>
+        <label>ツリー <select id="tree-mode"><option value="tree.png">昼</option><option value="tree_night.png">夜</option></select></label>
+      </div>
+      <input id="seek" type="range" min="0" max="4200" value="0" step="1" aria-label="再生位置（ミリ秒）" disabled>
+      <p id="status" role="status">画像を準備しています…</p>
+      </div>
+      <p id="asset-status" role="status" hidden></p>
+      <p id="camera-status" role="status"></p>
+      <p id="capture-status" role="status"></p>
+      <div id="placement-controls" hidden>
+        <div class="edit-actions">
+          <button id="choose-placement" type="button">えらぶ</button>
+          <button id="reset-placement" type="button">もどす</button>
+          <button id="edit-done" type="button">かんりょう</button>
+        </div>
+        <p id="placement-selection" role="status"></p>
+        <button id="export-placement" type="button" hidden>はいちをしゅとく</button>
+        <div id="placement-data" hidden>
+          <textarea id="placement-output" readonly aria-label="6対象の座標と拡大縮小率"></textarea>
+          <a id="placement-download">配置JSONを保存</a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <dialog id="captured-photo" aria-label="さつえいしたしゃしん">
+    <img id="captured-image" alt="ツリーと膳二郎ファミリーを合成した写真">
+    <p id="save-hint" role="status"></p>
+    <div class="controls">
+      <button id="save-photo" type="button">ほぞん</button>
+      <form method="dialog"><button type="submit">もどる</button></form>
+    </div>
+  </dialog>
+  <script src="placement-editor.js"></script>
+  <script src="photo-capture.js"></script>
+  <script>
+    const canvas = document.querySelector('canvas');
+    const ctx = canvas.getContext('2d');
+    const stage = document.querySelector('#stage');
+    const play = document.querySelector('#play');
+    const restart = document.querySelector('#restart');
+    const loop = document.querySelector('#loop');
+    const snow = document.querySelector('#snow');
+    const seek = document.querySelector('#seek');
+    const status = document.querySelector('#status');
+    const image = new Image();
+    const debug = new URLSearchParams(location.search).get('debug') === '1';
+    document.querySelector('#test-controls').hidden = !debug;
+    document.querySelector('#export-placement').hidden = !debug;
+    const lighting = document.querySelector('#lighting');
+    const flightDuration = 1350;
+    // All intervals use the same playback clock, including pause and seeking.
+    const timing = {
+      afterFlight: 1000,
+      treeFall: 440,
+      treeHold: 200,
+      treeHoldHeight: .06, // Remaining distance as a fraction of the stage height.
+      treeFinalFall: 120,
+      treeBounce: 180,
+      ornaments: 3000,
+      ornamentFallMin: 480,
+      ornamentFallMax: 680,
+      ornamentBounce: 170,
+      topperReveal: 550,
+      familyPop: 340,
+      familySmoke: 550,
+      completeHold: 900
+    };
+    const treeStart = flightDuration + timing.afterFlight;
+    const treeImpact = treeStart + timing.treeFall + timing.treeHold + timing.treeFinalFall;
+    const treeLanded = treeImpact + timing.treeBounce;
+    let decorationEnd;
+    let duration;
+    let decorationRequested = false;
+    let decorationSchedule = [];
+    let familySent = false;
+    let position = 0;
+    let playing = false;
+    let previousTime;
+    let frame;
+    let ready = false;
+    let transitionSent = false;
+
+    const treeScene = document.querySelector('#tree-scene');
+    const treeFrame = document.querySelector('#tree-frame');
+    const treeImage = document.querySelector('#tree-image');
+    const topper = document.querySelector('#tree-topper');
+    const treeMode = document.querySelector('#tree-mode');
+    const assetStatus = document.querySelector('#asset-status');
+    const familyLayer = document.querySelector('#family-layer');
+    const missingAssets = new Set();
+    const decorate = document.querySelector('#decorate');
+    const finder = document.querySelector('#finder');
+    const cameraStart = document.querySelector('#camera-start');
+    const cameraStatus = document.querySelector('#camera-status');
+    let cameraStream;
+    let cameraRequest = 0;
+    let startedWithCamera = false;
+    // Percentages relative to the tree image, measured at each ornament's center.
+    // Each entry owns its position and width, independently of day/night mode.
+    const ornamentLayout = [
+      { file: '1.png', x: 46, y: 21, width: 14 },
+      { file: '2.png', x: 68, y: 68, width: 14 },
+      { file: '3.png', x: 68, y: 42, width: 13 },
+      { file: '4.png', x: 40, y: 54, width: 14 },
+      { file: '5.png', x: 57, y: 52, width: 13 },
+      { file: '6.png', x: 84, y: 77, width: 14 },
+      { file: '7.png', x: 35, y: 33, width: 13 },
+      { file: '8.png', x: 52, y: 65, width: 13 },
+      { file: '9.png', x: 15, y: 78, width: 13 },
+      { file: '10.png', x: 28, y: 47, width: 13 },
+      { file: '11.png', x: 77, y: 57, width: 13 },
+      { file: '12.png', x: 57, y: 80, width: 13 },
+      { file: '13.png', x: 49, y: 40, width: 13 },
+      { file: '14.png', x: 33, y: 74, width: 13 },
+      { file: '15.png', x: 21, y: 63, width: 13 },
+      { file: '16.png', x: 58, y: 29, width: 13 }
+    ];
+
+    // Frame-relative percentages. Width and scale are independent per member;
+    // order controls overlap without changing the shared entrance animation.
+    const familyLayout = [
+      { id: 'family-01-zenjiro', file: 'family-01-zenjiro.png', name: '膳二郎', x: 81, bottom: 3, width: 34, scale: 1, order: 1 },
+      { id: 'family-02-yasu', file: 'family-02-yasu.png', name: 'ヤス', x: 19, bottom: 3, width: 34, scale: 1, order: 1 },
+      { id: 'family-03-chick-left', file: 'family-03-chick-left.png', name: '子つばめ左', x: 40, bottom: 3, width: 12, scale: 1, order: 2 },
+      { id: 'family-04-chick-center', file: 'family-04-chick-center.png', name: '子つばめ中央', x: 51, bottom: 3, width: 9, scale: 1, order: 3 },
+      { id: 'family-05-chick-right', file: 'family-05-chick-right.png', name: '子つばめ右', x: 62, bottom: 3, width: 12, scale: 1, order: 2 }
+    ];
+
+    function watchAsset(element, name) {
+      const update = () => {
+        assetStatus.hidden = missingAssets.size === 0;
+        assetStatus.textContent = '画像を確認してください：' + [...missingAssets].join('、');
+      };
+      const loaded = () => {
+        missingAssets.delete(name);
+        update();
+      };
+      const failed = () => {
+        missingAssets.add(name);
+        if (element === topper) topper.hidden = true;
+        update();
+      };
+      element.addEventListener('load', loaded);
+      element.addEventListener('error', failed);
+      if (element.complete) {
+        if (element.naturalWidth) loaded();
+        else failed();
+      }
+    }
+    watchAsset(treeImage, 'ツリー');
+    watchAsset(topper, '17.png');
+    ornamentLayout.forEach((item) => {
+      const ornament = new Image();
+      ornament.className = 'ornament';
+      ornament.alt = '膳二郎オーナメント ' + item.file;
+      ornament.dataset.file = item.file;
+      ornament.style.left = item.x + '%';
+      ornament.style.top = item.y + '%';
+      ornament.style.width = item.width + '%';
+      ornament.src = item.file;
+      watchAsset(ornament, item.file);
+      treeFrame.insertBefore(ornament, topper);
+    });
+    treeMode.addEventListener('change', () => { treeImage.src = treeMode.value; });
+
+    const familyMembers = familyLayout.map((item) => {
+      const member = document.createElement('div');
+      member.id = item.id;
+      member.className = 'family-member';
+      member.style.left = item.x + '%';
+      member.style.bottom = item.bottom + '%';
+      member.style.width = item.width * item.scale + '%';
+      member.style.zIndex = item.order;
+      const actor = document.createElement('div');
+      actor.className = 'family-actor';
+      const image = new Image();
+      image.alt = item.name;
+      image.src = item.file;
+      watchAsset(image, item.file);
+      actor.append(image);
+      const smoke = document.createElement('div');
+      smoke.className = 'family-smoke';
+      smoke.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < 5; i++) smoke.append(document.createElement('span'));
+      member.append(actor, smoke);
+      familyLayer.append(member);
+      return { member, actor, smoke };
+    });
+
+    // Confirmed layout exported from the editor. Percentages use the stage's
+    // bottom-center anchor, and apply to complete groups without changing PNGs.
+    const confirmedLayout = {
+      version: 1, units: 'stage-percent', anchor: 'bottom-center',
+      targets: [
+        { id: 'tree', name: 'クリスマスツリー', x: 48.69565, bottom: 10.37878,
+          scale: 1.10408, baseWidth: 76, width: 83.91014, order: 0 },
+        { id: 'family-01-zenjiro', name: '膳二郎', x: 76.21739, bottom: 4.08718,
+          scale: 1.0404, baseWidth: 34, width: 35.3736, order: 1 },
+        { id: 'family-02-yasu', name: 'ヤス', x: 21.6087, bottom: 4.46741,
+          scale: 1, baseWidth: 34, width: 34, order: 1 },
+        { id: 'family-03-chick-left', name: '子つばめ左', x: 36.95652, bottom: 3.73371,
+          scale: 1, baseWidth: 12, width: 12, order: 2 },
+        { id: 'family-04-chick-center', name: '子つばめ中央', x: 49.04348, bottom: 4.95655,
+          scale: 1, baseWidth: 9, width: 9, order: 3 },
+        { id: 'family-05-chick-right', name: '子つばめ右', x: 60.91304, bottom: 3.73371,
+          scale: 1, baseWidth: 12, width: 12, order: 2 }
+      ]
+    };
+
+    const placementEditor = window.createSnowPlacementEditor({
+      initialLayout: confirmedLayout,
+      stage, controls: document.querySelector('#placement-controls'),
+      targets: [
+        { id: 'tree', name: 'クリスマスツリー', element: treeFrame, order: 0,
+          placement: { x: 50,
+            bottom: parseFloat(getComputedStyle(treeScene).getPropertyValue('--tree-bottom')),
+            width: parseFloat(getComputedStyle(treeScene).getPropertyValue('--tree-width')), scale: 1 } },
+        ...familyMembers.map((member, index) => {
+          const item = familyLayout[index];
+          return { id: item.id, name: item.name, element: member.member, order: item.order,
+            placement: { x: item.x, bottom: item.bottom, width: item.width * item.scale, scale: 1 } };
+        })
+      ]
+    });
+
+    const photoUI = window.createChristmasPhotoUI({
+      stage, finder,
+      onEditingChange: (editing) => placementEditor.setEnabled(editing)
+    });
+    lighting.addEventListener('click', () => {
+      treeMode.value = treeMode.value === 'tree.png' ? 'tree_night.png' : 'tree.png';
+      treeMode.dispatchEvent(new Event('change'));
+    });
+    treeMode.addEventListener('change', () => {
+      const night = treeMode.value === 'tree_night.png';
+      lighting.textContent = night ? 'よる' : 'ひる';
+      lighting.setAttribute('aria-pressed', String(night));
+    });
+
+    function familyAnimation() {
+      const elapsed = position - decorationEnd;
+      familyLayer.hidden = !decorationRequested || elapsed < 0;
+      const pop = clamp01(elapsed / timing.familyPop);
+      const smoke = clamp01(elapsed / timing.familySmoke);
+      const settleAt = .62;
+      const scale = pop < settleAt
+        ? .9 + .13 * smooth(pop / settleAt)
+        : 1.03 - .03 * smooth((pop - settleAt) / (1 - settleAt));
+      for (const item of familyMembers) {
+        item.actor.style.opacity = smooth(pop);
+        item.actor.style.transform = 'translateY(' + (8 * (1 - smooth(pop))) + 'px) scale(' + scale + ')';
+        item.smoke.hidden = smoke >= 1;
+        item.smoke.style.opacity = .85 * (1 - smooth(smoke));
+        item.smoke.style.transform = 'translateY(' + (-10 * smooth(smoke)) + 'px) scale(' + (.7 + .55 * smooth(smoke)) + ')';
+      }
+    }
+
+    function makeDecorationSchedule() {
+      const order = Array.from(treeFrame.querySelectorAll('.ornament'));
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      let delay = 0;
+      const schedule = order.map((element) => {
+        delay += 45 + Math.random() * 130;
+        return {
+          element, delay,
+          fall: timing.ornamentFallMin + Math.random() * (timing.ornamentFallMax - timing.ornamentFallMin),
+          angle: (Math.random() - .5) * 26,
+          sway: (Math.random() - .5) * 26
+        };
+      });
+      const first = schedule[0].delay;
+      const available = timing.ornaments - timing.ornamentFallMax - timing.ornamentBounce;
+      schedule.forEach((item) => { item.delay = (item.delay - first) / (delay - first) * available; });
+      decorationSchedule = schedule;
+      decorationEnd = treeLanded + Math.max(...schedule.map((item) => item.delay + item.fall + timing.ornamentBounce));
+      duration = decorationEnd + Math.max(timing.topperReveal, timing.familyPop, timing.familySmoke) + timing.completeHold;
+      seek.max = Math.ceil(duration);
+    }
+    makeDecorationSchedule();
+
+    function clamp01(value) { return Math.max(0, Math.min(1, value)); }
+    function smooth(value) { return value * value * (3 - 2 * value); }
+
+    function treeAnimation() {
+      const elapsed = position - treeStart;
+      treeScene.hidden = elapsed < 0;
+      // Translate the shared frame so the settled percentages stay untouched.
+      const distance = stage.clientHeight;
+      let offset = 0;
+      if (elapsed < timing.treeFall) {
+        const p = clamp01(elapsed / timing.treeFall);
+        offset = -distance * (1 - (1 - timing.treeHoldHeight) * p * p);
+      } else if (elapsed < timing.treeFall + timing.treeHold) {
+        offset = -distance * timing.treeHoldHeight;
+      } else if (position < treeImpact) {
+        const p = clamp01((elapsed - timing.treeFall - timing.treeHold) / timing.treeFinalFall);
+        offset = -distance * timing.treeHoldHeight * (1 - p * p);
+      } else if (position < treeLanded) {
+        const p = (position - treeImpact) / timing.treeBounce;
+        offset = -stage.clientHeight * .018 * Math.sin(Math.PI * p);
+      }
+      treeFrame.style.translate = '0 ' + offset + 'px';
+      const waiting = position >= treeLanded && !decorationRequested;
+      decorate.hidden = !waiting;
+      decorate.disabled = !ready || missingAssets.size > 0;
+      for (const item of decorationSchedule) {
+        const elapsed = position - treeLanded - item.delay;
+        const active = decorationRequested && elapsed >= 0;
+        item.element.hidden = !active;
+        let y = 0;
+        let x = 0;
+        let angle = 0;
+        if (active && elapsed < item.fall) {
+          const p = clamp01(elapsed / item.fall);
+          const remaining = 1 - p * p;
+          y = -distance * remaining;
+          x = item.sway * Math.sin(Math.PI * p);
+          angle = item.angle * remaining;
+        } else if (active && elapsed < item.fall + timing.ornamentBounce) {
+          y = -6 * Math.sin(Math.PI * (elapsed - item.fall) / timing.ornamentBounce);
+        }
+        item.element.style.translate = x + 'px ' + y + 'px';
+        item.element.style.rotate = angle + 'deg';
+      }
+      const reveal = decorationRequested ? clamp01((position - decorationEnd) / timing.topperReveal) : 0;
+      topper.hidden = reveal <= 0 || !topper.naturalWidth;
+      topper.style.opacity = smooth(reveal);
+      topper.style.translate = '0 ' + (8 * (1 - smooth(reveal))) + 'px';
+      familyAnimation();
+      // The existing scene event is still emitted once, while all five members
+      // follow the same playback clock for pause, restart and timeline scrubbing.
+      if (playing && reveal > 0 && !familySent) {
+        familySent = true;
+        stage.dispatchEvent(new CustomEvent('zenjiro:family-reveal', {
+          bubbles: true, detail: { containerId: 'family-layer', duration: timing.topperReveal }
+        }));
+      }
+      return position < treeStart ? '余韻' : position < treeLanded ? 'ツリー登場' :
+        waiting ? 'かざりつけを押してください' : position < decorationEnd ? 'かざりつけ中' :
+        reveal < 1 ? '金色の膳二郎とファミリーが登場' : '完成';
+    }
+
+    decorate.addEventListener('click', () => {
+      if (decorationRequested || position < treeLanded || decorate.disabled) return;
+      decorationRequested = true;
+      decorate.disabled = true;
+      position = treeLanded;
+      setPlaying(true);
+      render();
+    });
+
+    function stopCamera() {
+      cameraRequest += 1;
+      const stream = cameraStream;
+      cameraStream = undefined;
+      stream?.getTracks().forEach((track) => track.stop());
+      finder.srcObject = null;
+      cameraStart.disabled = false;
+      cameraStart.textContent = 'かめらをはじめる';
+    }
+    cameraStart.addEventListener('click', async () => {
+      if (cameraStream) {
+        stopCamera();
+        cameraStatus.textContent = 'カメラを停止しました。';
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        cameraStatus.textContent = 'カメラはHTTPSまたはlocalhostで利用できます。';
+        return;
+      }
+      const request = ++cameraRequest;
+      cameraStart.disabled = true;
+      cameraStatus.textContent = 'カメラの使用を許可してください。';
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } }, audio: false
+        });
+        if (request !== cameraRequest) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        cameraStream = stream;
+        stream.getVideoTracks().forEach((track) => track.addEventListener('ended', () => {
+          if (cameraStream === stream) {
+            stopCamera();
+            cameraStatus.textContent = 'カメラ映像が停止しました。再度開始してください。';
+          }
+        }));
+        finder.srcObject = stream;
+        await finder.play();
+        if (request !== cameraRequest) return;
+        cameraStart.textContent = 'かめらをとめる';
+        cameraStatus.textContent = '';
+        if (!startedWithCamera) {
+          startedWithCamera = true;
+          resetSequence();
+          setPlaying(ready);
+          render();
+        }
+      } catch (error) {
+        if (request !== cameraRequest) return;
+        stopCamera();
+        cameraStatus.textContent = error.name === 'NotFoundError'
+          ? 'カメラが見つかりません。無地の背景で演出を確認できます。'
+          : 'カメラを開始できませんでした。許可と接続を確認してください。';
+      } finally {
+        if (request === cameraRequest) cameraStart.disabled = false;
+      }
+    });
+
+    // Fixed random seed makes scrubbing and repeated comparison reproducible.
+    let seed = 24112026;
+    function random() {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+    const crystals = Array.from({ length: 48 }, (_, i) => ({
+      x: .04 + random() * .92,
+      y: .025 + random() * .95,
+      radius: [.018, .035, .065][i % 3] * (.8 + random() * .5),
+      shape: i % 8,
+      angle: random() * Math.PI / 3,
+      period: 2400 + random() * 2300,
+      phase: random(),
+      opacity: .18 + random() * .32
+    }));
+
+    function crystal(shape) {
+      const line = (x1, y1, x2, y2) => {
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+      };
+      ctx.beginPath();
+      for (let arm = 0; arm < 6; arm++) {
+        ctx.save();
+        ctx.rotate(arm * Math.PI / 3);
+        line(0, 0, 0, -1);
+        const branches = 2 + shape % 3;
+        for (let branch = 0; branch < branches; branch++) {
+          const distance = .32 + branch * .5 / branches;
+          const length = (.19 + (shape % 2) * .07) * (1 - branch * .16);
+          for (const side of [-1, 1]) {
+            line(0, -distance, side * length, -distance - length * .75);
+            if (shape >= 4) {
+              line(side * length * .62, -distance - length * .465,
+                side * length * .62, -distance - length * .92);
+            }
+          }
+        }
+        if (shape % 2 === 0) {
+          line(0, -.86, -.07, -.95);
+          line(0, -.86, .07, -.95);
+        }
+        ctx.restore();
+      }
+      const core = .12 + (shape % 3) * .045;
+      for (let i = 0; i <= 6; i++) {
+        const angle = i * Math.PI / 3;
+        const x = Math.sin(angle) * core;
+        const y = Math.cos(angle) * core;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    function drawSnow(w, h) {
+      for (const item of crystals) {
+        const phase = (position / item.period + item.phase) % 1;
+        // A long, smooth breath with a dark pause, without synchronized flashes.
+        const pulse = phase < .82 ? Math.pow(Math.sin(Math.PI * phase / .82), 2) : 0;
+        if (pulse < .005) continue;
+        const radius = item.radius * w;
+        ctx.save();
+        ctx.translate(item.x * w, item.y * h);
+        ctx.rotate(item.angle);
+        ctx.scale(radius, radius);
+        ctx.globalAlpha = item.opacity * pulse;
+        ctx.lineCap = ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#fffdf8';
+        ctx.lineWidth = 1.05 / radius;
+        ctx.shadowColor = '#fff8eb';
+        ctx.shadowBlur = 1.5;
+        crystal(item.shape);
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha *= .4;
+        ctx.lineWidth = .4 / radius;
+        crystal(item.shape);
+        ctx.restore();
+      }
+    }
+
+    function flight(time, w, h) {
+      const p = Math.max(0, time / flightDuration);
+      const rush = Math.pow(Math.max(0, (p - .3) / .7), 3);
+      return {
+        width: w * (.075 + .16 * p + 4.8 * rush),
+        x: w * (.49 + .055 * Math.sin(Math.PI * p) - .02 * rush),
+        y: h * (.32 + .07 * (1 - p) + .17 * Math.sin(Math.PI * p) - 2.8 * Math.pow(p, 7)),
+        angle: -5 * Math.sin(Math.PI * p) * Math.PI / 180
+      };
+    }
+
+    function render() {
+      if (!ready) return;
+      canvas.hidden = position >= treeStart;
+      lighting.hidden = position < treeStart;
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      const red = ctx.createRadialGradient(w * .45, h * .36, 0, w * .5, h * .45, h * .8);
+      red.addColorStop(0, '#c51b3b');
+      red.addColorStop(.55, '#a20d2b');
+      red.addColorStop(1, '#690d24');
+      ctx.fillStyle = red;
+      ctx.fillRect(0, 0, w, h);
+      if (snow.checked) drawSnow(w, h);
+      if (position < flightDuration) {
+        const bird = flight(position, w, h);
+        ctx.save();
+        ctx.translate(bird.x, bird.y);
+        ctx.rotate(bird.angle);
+        ctx.drawImage(image, -bird.width / 2, -bird.width * image.naturalHeight / image.naturalWidth / 2,
+          bird.width, bird.width * image.naturalHeight / image.naturalWidth);
+        ctx.restore();
+      }
+      seek.value = position;
+      const treePhase = treeAnimation();
+      stage.dataset.phase = position < flightDuration ? 'flight' :
+        position < treeStart ? 'after-flight' : position < treeLanded ? 'tree-drop' :
+        !decorationRequested ? 'waiting' : position < decorationEnd ? 'decorating' :
+        position < decorationEnd + timing.topperReveal ? 'topper' : 'complete';
+      photoUI.setReady(decorationRequested &&
+        position >= decorationEnd + Math.max(timing.topperReveal, timing.familyPop, timing.familySmoke));
+      status.textContent = (position / 1000).toFixed(2) + '秒 ／ ' +
+        (position < flightDuration ? '飛行中' : treePhase);
+    }
+
+    function resize() {
+      const density = Math.min(devicePixelRatio || 1, 2);
+      canvas.width = Math.round(canvas.clientWidth * density);
+      canvas.height = Math.round(canvas.clientHeight * density);
+      ctx.setTransform(density, 0, 0, density, 0, 0);
+      render();
+    }
+
+    function tick(now) {
+      if (!playing) return;
+      const before = position;
+      if (previousTime !== undefined) position += now - previousTime;
+      previousTime = now;
+      if (before < flightDuration && position >= flightDuration && !transitionSent) {
+        transitionSent = true;
+        // The same clock marks the actual flight completion. The following hold
+        // and scene transitions advance only with playback, never wall timers.
+        stage.dispatchEvent(new CustomEvent('zenjiro:opening-complete', {
+          bubbles: true, detail: { next: 'finder', holdDuration: timing.afterFlight }
+        }));
+      }
+      if (!decorationRequested && position >= treeLanded) {
+        position = treeLanded;
+        setPlaying(false);
+      }
+      if (position >= duration) {
+        if (loop.checked) {
+          resetSequence();
+        } else {
+          position = duration;
+          setPlaying(false);
+        }
+      }
+      render();
+      if (playing) frame = requestAnimationFrame(tick);
+    }
+
+    function setPlaying(value) {
+      playing = value;
+      previousTime = undefined;
+      cancelAnimationFrame(frame);
+      play.textContent = playing ? '一時停止' : '再生';
+      if (playing) frame = requestAnimationFrame(tick);
+    }
+    function resetSequence() {
+      placementEditor.setEnabled(false);
+      photoUI.setReady(false);
+      placementEditor.reset();
+      position = 0;
+      transitionSent = false;
+      decorationRequested = false;
+      familySent = false;
+      document.querySelector('#family-layer').hidden = true;
+      makeDecorationSchedule();
+    }
+    play.addEventListener('click', () => {
+      if (position >= duration) resetSequence();
+      setPlaying(!playing);
+      render();
+    });
+    restart.addEventListener('click', () => {
+      resetSequence();
+      setPlaying(true);
+      render();
+    });
+    seek.addEventListener('input', () => {
+      setPlaying(false);
+      position = seek.valueAsNumber;
+      transitionSent = position >= flightDuration;
+      decorationRequested = position > treeLanded;
+      familySent = position >= decorationEnd;
+      render();
+    });
+    snow.addEventListener('change', render);
+    window.addEventListener('resize', resize);
+    window.addEventListener('pagehide', () => {
+      setPlaying(false);
+      stopCamera();
+    });
+    document.addEventListener('visibilitychange', () => { previousTime = undefined; });
+    image.onload = () => {
+      ready = true;
+      play.disabled = restart.disabled = seek.disabled = false;
+      resize();
+      setPlaying(true);
+    };
+    image.onerror = () => { status.textContent = '画像を読み込めませんでした。'; };
+    image.src = 'zenjiro_santa_fly_navy.png';
+  </script>
+</body>
+</html>
