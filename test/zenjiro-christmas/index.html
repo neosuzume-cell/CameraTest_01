@@ -78,6 +78,11 @@
     #captured-image { display: block; max-width: 100%; max-height: 58vh; margin: 0 auto 10px; -webkit-touch-callout: default; user-select: auto; }
     #captured-photo .controls { justify-content: center; }
     #save-hint { font-size: 14px; }
+    #local-save-screen { position: fixed; inset: 0; z-index: 20; overflow: auto; background: white; color: #20362f; touch-action: auto; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+    #local-save-screen .local-save-content { padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+    #local-save-screen h1 { font-size: 20px; }
+    #local-save-screen p { font-size: 16px; }
+    #local-save-image { display: block; width: 100%; height: auto; margin: 12px 0; touch-action: auto; -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
     @media (min-width: 500px) { main { max-width: min(460px, calc((100svh - 110px) * 9 / 16)); } }
   </style>
 </head>
@@ -139,8 +144,9 @@
       <form method="dialog"><button type="submit">もどる</button></form>
     </div>
   </dialog>
+  <div id="local-save-screen" tabindex="-1" aria-label="写真の保存画面" hidden></div>
   <script src="placement-editor.js?v=20261128-2"></script>
-  <script src="photo-capture.js?v=20261128-2"></script>
+  <script src="photo-capture.js?v=20261130-1"></script>
   <script>
     const canvas = document.querySelector('canvas');
     const ctx = canvas.getContext('2d');
