@@ -9,16 +9,16 @@ window.createChristmasPhotoUI = function ({ stage, finder, onEditingChange }) {
   const preview = document.querySelector('#captured-image');
   const save = document.querySelector('#save-photo');
   const hint = document.querySelector('#save-hint');
-  const saveScreen = document.querySelector('#local-save-screen');
-  // Home-screen WebKit can omit Safari/version tokens. Do not gate saving on an OS version.
-  const useLocalSaveScreen = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || navigator.standalone === true;
+  // Android must download even when launched as an installed web app.
+  // iPhone/iPad use file sharing without depending on an iOS version token.
+  const isAppleMobile = !/Android/i.test(navigator.userAgent) &&
+    (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || navigator.standalone === true);
   let ready = false;
   let editing = false;
   let capturing = false;
   let savedFile;
   let savedURL;
-  let savedDataURL;
   let generation = 0;
 
   function hasFrame() {
@@ -84,53 +84,9 @@ window.createChristmasPhotoUI = function ({ stage, finder, onEditingChange }) {
   function releasePreview() {
     preview.removeAttribute('src');
     if (savedURL) URL.revokeObjectURL(savedURL);
-    savedFile = savedURL = savedDataURL = undefined;
+    savedFile = savedURL = undefined;
   }
   dialog.addEventListener('close', releasePreview);
-
-  function pngDataURL(blob) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new Error('保存用画像を準備できませんでした。もう一度撮影してください。'));
-      reader.readAsDataURL(blob);
-    });
-  }
-
-  function saveContent(doc, dataURL, close) {
-    const content = doc.createElement('div');
-    content.className = 'local-save-content';
-    const title = doc.createElement('h1');
-    title.textContent = '写真を保存';
-    const instruction = doc.createElement('p');
-    instruction.textContent = '画像を長押しして「写真に追加」または「画像を保存」を選んでください。「共有」が出る場合は、そこから「画像を保存」を選んでください。';
-    const image = doc.createElement('img');
-    image.id = 'local-save-image';
-    image.alt = '保存する記念写真';
-    image.src = dataURL;
-    const back = doc.createElement('button');
-    back.type = 'button';
-    back.textContent = 'もどる';
-    back.addEventListener('click', close);
-    content.append(title, instruction, image, back);
-    return content;
-  }
-
-  function closeSaveScreen() {
-    saveScreen.hidden = true;
-    saveScreen.replaceChildren();
-    document.querySelector('main').inert = false;
-  }
-
-  function openLocalSaveView(dataURL) {
-    // Stay inside the installed app: no popup, native share sheet or external URL.
-    saveScreen.replaceChildren(saveContent(document, dataURL, closeSaveScreen));
-    if (dialog.open) dialog.close();
-    document.querySelector('main').inert = true;
-    saveScreen.hidden = false;
-    saveScreen.scrollTop = 0;
-    saveScreen.focus();
-  }
 
   function pngBlob(canvas) {
     return new Promise((resolve, reject) => {
@@ -161,18 +117,15 @@ window.createChristmasPhotoUI = function ({ stage, finder, onEditingChange }) {
       savedFile = new File([blob], 'zenjiro-christmas-' + new Date().toISOString().replace(/[:.]/g, '-') + '.png',
         { type: 'image/png' });
       savedURL = URL.createObjectURL(savedFile);
-      if (useLocalSaveScreen) {
-        savedDataURL = await pngDataURL(savedFile);
-        if (request !== generation) { releasePreview(); return; }
-      }
       preview.src = savedURL;
       let canShare = false;
-      try { canShare = Boolean(navigator.share && navigator.canShare?.({ files: [savedFile] })); } catch { /* Preview remains usable. */ }
-      const mobile = matchMedia('(pointer: coarse)').matches;
-      save.hidden = !useLocalSaveScreen && mobile && !canShare;
-      hint.textContent = useLocalSaveScreen ? '「ほぞん」で画像を開き、画像を長押しして「写真に追加」を選んでください。' :
-        canShare ? '「ほぞん」を押し、共有メニューで「画像を保存」を選んでください。' :
-        mobile ? '写真を長押しして保存してください。' : '「ほぞん」でPNG画像を保存できます。';
+      try { canShare = Boolean(navigator.share && (!navigator.canShare || navigator.canShare({ files: [savedFile] }))); } catch { /* Keep the preview available. */ }
+      save.hidden = false;
+      save.disabled = false;
+      hint.textContent = isAppleMobile
+        ? canShare ? '「ほぞん」を押し、共有メニューの「ファイルに保存」を選んでください。'
+          : 'この環境ではファイル共有を利用できません。Safariで開いて再試行してください。'
+        : '「ほぞん」を押すとPNG画像をダウンロードします。';
       dialog.showModal();
       status.textContent = '';
     } catch (error) {
@@ -187,30 +140,47 @@ window.createChristmasPhotoUI = function ({ stage, finder, onEditingChange }) {
 
   save.addEventListener('click', async () => {
     if (!savedFile || save.disabled) return;
+    const file = savedFile;
+    const request = generation;
+    const current = () => request === generation && savedFile === file;
     save.disabled = true;
     try {
-      if (useLocalSaveScreen) {
-        openLocalSaveView(savedDataURL);
-      } else if (navigator.share && navigator.canShare?.({ files: [savedFile] })) {
-        await navigator.share({ files: [savedFile] });
+      if (isAppleMobile) {
+        if (!navigator.share || (navigator.canShare && !navigator.canShare({ files: [file] }))) {
+          throw new Error('File sharing is unavailable');
+        }
+        // Call directly from this click, before any await, to keep user activation.
+        await navigator.share({ files: [file] });
+        if (current()) hint.textContent = '共有処理が終了しました。保存先をご確認ください。';
       } else {
+        // Use a separate object URL: closing the preview must not revoke a pending download.
+        const url = URL.createObjectURL(file);
         const link = document.createElement('a');
-        link.href = savedURL;
-        link.download = savedFile.name;
+        link.href = url;
+        link.download = file.name;
+        link.type = 'image/png';
         document.body.append(link);
-        link.click();
-        link.remove();
+        try { link.click(); }
+        finally {
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+        }
+        if (current()) hint.textContent = 'PNGのダウンロードを開始しました。';
+        await new Promise((resolve) => setTimeout(resolve, 600));
       }
     } catch (error) {
-      if (error.name !== 'AbortError') hint.textContent = '保存画面を開けませんでした。写真を長押しして保存してください。';
-    } finally { save.disabled = false; }
+      if (current() && error.name !== 'AbortError') {
+        hint.textContent = isAppleMobile
+          ? 'ファイル共有を開けませんでした。Safariで開き直して再試行してください。'
+          : 'ダウンロードを開始できませんでした。もう一度「ほぞん」を押してください。';
+      }
+    } finally { if (current()) save.disabled = false; }
   });
 
   window.addEventListener('pagehide', () => {
     generation += 1;
     if (dialog.open) dialog.close();
     releasePreview();
-    closeSaveScreen();
   });
   updateButtons();
   return { setReady, composePhoto };

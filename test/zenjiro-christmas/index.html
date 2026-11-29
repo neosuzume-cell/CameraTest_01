@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="christmas-save-build" content="20261130-3">
+  <meta name="christmas-save-build" content="20261130-4">
   <meta name="robots" content="noindex, nofollow">
   <meta name="apple-mobile-web-app-title" content="膳二郎 Xmas">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -79,11 +79,6 @@
     #captured-image { display: block; max-width: 100%; max-height: 58vh; margin: 0 auto 10px; -webkit-touch-callout: default; user-select: auto; }
     #captured-photo .controls { justify-content: center; }
     #save-hint { font-size: 14px; }
-    #local-save-screen { position: fixed; inset: 0; z-index: 20; overflow: auto; background: white; color: #20362f; touch-action: auto; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
-    #local-save-screen .local-save-content { padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
-    #local-save-screen h1 { font-size: 20px; }
-    #local-save-screen p { font-size: 16px; }
-    #local-save-image { display: block; width: 100%; height: auto; margin: 12px 0; touch-action: auto; -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
     @media (min-width: 500px) { main { max-width: min(460px, calc((100svh - 110px) * 9 / 16)); } }
   </style>
 </head>
@@ -145,7 +140,6 @@
       <form method="dialog"><button type="submit">もどる</button></form>
     </div>
   </dialog>
-  <div id="local-save-screen" tabindex="-1" aria-label="写真の保存画面" hidden></div>
   <script>
     // Check only app HTML, never photos. A new query bypasses an old cached document
     // while retaining the installed icon, pathname and manifest identity.
@@ -153,7 +147,7 @@
       let checking = false;
       async function checkSaveUpdate() {
         if (checking || !/^https?:$/.test(location.protocol)) return;
-        if (document.querySelector('#captured-photo').open || !document.querySelector('#local-save-screen').hidden) return;
+        if (document.querySelector('#captured-photo').open) return;
         checking = true;
         try {
           const url = new URL('index.html', location.href);
@@ -176,7 +170,7 @@
   </script>
   <script src="camera-controller.js?v=20261130-3"></script>
   <script src="placement-editor.js?v=20261128-2"></script>
-  <script src="photo-capture.js?v=20261130-2"></script>
+  <script src="photo-capture.js?v=20261130-4"></script>
   <script>
     const canvas = document.querySelector('canvas');
     const ctx = canvas.getContext('2d');
