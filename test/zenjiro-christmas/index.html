@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="christmas-save-build" content="20261130-2">
+  <meta name="christmas-save-build" content="20261130-3">
   <meta name="robots" content="noindex, nofollow">
   <meta name="apple-mobile-web-app-title" content="膳二郎 Xmas">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -174,6 +174,7 @@
       window.addEventListener('pageshow', checkSaveUpdate);
     })();
   </script>
+  <script src="camera-controller.js?v=20261130-3"></script>
   <script src="placement-editor.js?v=20261128-2"></script>
   <script src="photo-capture.js?v=20261130-2"></script>
   <script>
@@ -236,7 +237,9 @@
     const finder = document.querySelector('#finder');
     const cameraControl = document.querySelector('#camera-stop');
     const cameraStatus = document.querySelector('#camera-status');
-    let cameraStream;
+    const camera = window.createChristmasWebCamera({finder, stage,
+      changed: () => render()});
+    let cameraRecoveryUsed = false;
     let cameraRequest = 0;
     let cameraPending = false;
     let cameraAttempted = false;
@@ -503,62 +506,33 @@
     function stopCamera() {
       cameraRequest += 1;
       cameraPending = false;
-      const stream = cameraStream;
-      cameraStream = undefined;
-      stream?.getTracks().forEach((track) => track.stop());
-      finder.srcObject = null;
+      camera.stop();
       cameraControl.disabled = false;
       cameraControl.textContent = 'さいかい';
     }
 
-    function hasFinderFrame() {
-      return cameraStream?.active && finder.srcObject === cameraStream && finder.readyState >= 2 &&
-        finder.videoWidth > 0 && finder.videoHeight > 0;
-    }
+    function hasFinderFrame() { return camera.hasFrame(); }
 
-    async function startCamera() {
-      if (cameraPending) return;
+    function cameraFailure(error) {
+      cameraControl.hidden = false;
+      cameraControl.textContent = 'もういちど';
+      cameraStatus.textContent = error.name === 'NotFoundError'
+        ? 'カメラが見つかりません。接続後「もういちど」を押してください。'
+        : 'カメラを開始できませんでした。許可を確認して「もういちど」を押してください。';
+      photoUI.setReady(false);
+    }
+    async function startCamera({automatic = false} = {}) {
+      if (cameraPending || document.hidden) return;
+      if (!automatic) cameraRecoveryUsed = false;
       cameraAttempted = true;
       if (hasFinderFrame()) { cameraGatePassed = true; return; }
-      if (!navigator.mediaDevices?.getUserMedia) {
-        cameraStatus.textContent = 'カメラはHTTPSまたはlocalhostで利用できます。';
-        cameraControl.hidden = false;
-        cameraControl.textContent = 'もういちど';
-        return;
-      }
-      if (cameraStream) stopCamera();
       const request = ++cameraRequest;
       cameraPending = true;
       cameraControl.disabled = true;
-      cameraStatus.textContent = 'カメラの使用を許可してください。';
+      cameraStatus.textContent = 'カメラを準備しています。使用を許可してください。';
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } }, audio: false
-        });
-        if (request !== cameraRequest) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
-        cameraStream = stream;
-        stream.getVideoTracks().forEach((track) => track.addEventListener('ended', () => {
-          if (cameraStream === stream) {
-            stopCamera();
-            cameraStatus.textContent = 'カメラ映像が停止しました。再度開始してください。';
-          }
-        }));
-        finder.srcObject = stream;
-        try { await finder.play(); }
-        catch (error) {
-          if (error.name !== 'AbortError' || request !== cameraRequest) throw error;
-          await new Promise((resolve) => setTimeout(resolve, 180));
-          if (request !== cameraRequest) return;
-          await finder.play();
-        }
-        for (let i = 0; i < 80 && request === cameraRequest && !hasFinderFrame(); i++) {
-          await new Promise((resolve) => setTimeout(resolve, 100));
-        }
-        if (request !== cameraRequest) return;
-        if (!hasFinderFrame()) throw new Error('Camera frame timeout');
+        await camera.start();
+        if (request !== cameraRequest || document.hidden) return;
         cameraGatePassed = true;
         previousTime = undefined;
         cameraControl.hidden = false;
@@ -566,13 +540,8 @@
         cameraStatus.textContent = '';
         render();
       } catch (error) {
-        if (request !== cameraRequest) return;
-        stopCamera();
-        cameraControl.hidden = false;
-        cameraControl.textContent = 'もういちど';
-        cameraStatus.textContent = error.name === 'NotFoundError'
-          ? 'カメラが見つかりません。接続後「もういちど」を押してください。'
-          : 'カメラを開始できませんでした。許可を確認して「もういちど」を押してください。';
+        if (request !== cameraRequest || document.hidden || error.name === 'AbortError') return;
+        cameraFailure(error);
       } finally {
         if (request === cameraRequest) {
           cameraPending = false;
@@ -580,9 +549,26 @@
         }
       }
     }
+    camera.onFailure = (error) => {
+      if (!document.hidden && camera.wanted && !cameraRecoveryUsed && !cameraPending) {
+        cameraRecoveryUsed = true;
+        startCamera({automatic: true});
+      } else cameraFailure(error);
+    };
+    window.AmeWebCamera.bindLifecycle(camera, {
+      document, window,
+      resume: () => startCamera(),
+      suspend: () => {
+        cameraRequest += 1;
+        cameraPending = false;
+        cameraControl.disabled = false;
+        photoUI.setReady(false);
+      }
+    });
     cameraControl.addEventListener('click', () => {
-      if (cameraStream) {
+      if (camera.hasFrame()) {
         stopCamera();
+        photoUI.setReady(false);
         cameraStatus.textContent = 'カメラを停止しました。';
       } else startCamera();
     });
@@ -708,7 +694,7 @@
         position < treeStart ? 'after-flight' : !cameraGatePassed ? 'camera-wait' : position < treeLanded ? 'tree-drop' :
         !decorationRequested ? 'waiting' : position < decorationEnd ? 'decorating' :
         position < decorationEnd + timing.topperReveal ? 'topper' : 'complete';
-      photoUI.setReady(cameraGatePassed && decorationRequested &&
+      photoUI.setReady(hasFinderFrame() && cameraGatePassed && decorationRequested &&
         position >= decorationEnd + Math.max(timing.topperReveal, timing.familyPop, timing.familySmoke));
       status.textContent = (position / 1000).toFixed(2) + '秒 ／ ' +
         (position < flightDuration ? '飛行中' : treePhase);
@@ -804,9 +790,13 @@
     });
     snow.addEventListener('change', render);
     window.addEventListener('resize', resize);
+    let playingBeforePageHide = false;
     window.addEventListener('pagehide', () => {
+      playingBeforePageHide = playing;
       setPlaying(false);
-      stopCamera();
+    });
+    window.addEventListener('pageshow', () => {
+      if (playingBeforePageHide) { playingBeforePageHide = false; setPlaying(true); }
     });
     document.addEventListener('visibilitychange', () => { previousTime = undefined; });
     image.onload = () => {
