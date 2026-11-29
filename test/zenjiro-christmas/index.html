@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="christmas-save-build" content="20261130-2">
   <meta name="robots" content="noindex, nofollow">
   <meta name="apple-mobile-web-app-title" content="膳二郎 Xmas">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -145,8 +146,36 @@
     </div>
   </dialog>
   <div id="local-save-screen" tabindex="-1" aria-label="写真の保存画面" hidden></div>
+  <script>
+    // Check only app HTML, never photos. A new query bypasses an old cached document
+    // while retaining the installed icon, pathname and manifest identity.
+    (() => {
+      let checking = false;
+      async function checkSaveUpdate() {
+        if (checking || !/^https?:$/.test(location.protocol)) return;
+        if (document.querySelector('#captured-photo').open || !document.querySelector('#local-save-screen').hidden) return;
+        checking = true;
+        try {
+          const url = new URL('index.html', location.href);
+          url.searchParams.set('_update', String(Date.now()));
+          const response = await fetch(url, { cache: 'no-store', credentials: 'same-origin' });
+          if (!response.ok) return;
+          const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+          const next = html.querySelector('meta[name="christmas-save-build"]')?.content;
+          const current = document.querySelector('meta[name="christmas-save-build"]').content;
+          if (next && next !== current && /^[0-9-]+$/.test(next)) {
+            const destination = new URL(location.href);
+            destination.searchParams.set('_build', next);
+            if (destination.href !== location.href) location.replace(destination.href);
+          }
+        } catch { /* Offline: keep the current app and any photo intact. */ }
+        finally { checking = false; }
+      }
+      window.addEventListener('pageshow', checkSaveUpdate);
+    })();
+  </script>
   <script src="placement-editor.js?v=20261128-2"></script>
-  <script src="photo-capture.js?v=20261130-1"></script>
+  <script src="photo-capture.js?v=20261130-2"></script>
   <script>
     const canvas = document.querySelector('canvas');
     const ctx = canvas.getContext('2d');
